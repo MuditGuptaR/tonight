@@ -6,8 +6,10 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
+const INDEX_HTML_PATH = path.join(PUBLIC_DIR, 'index.html');
 const DATA_DIR = path.resolve(__dirname, 'data');
 const EVENTS_LOG = path.join(DATA_DIR, 'events.jsonl');
+const HOST_HEADER_RE = /^(?:\[[0-9a-fA-F:]+\]|[a-zA-Z0-9.-]+)(?::\d{1,5})?$/;
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
@@ -130,6 +132,22 @@ async function handleEvent(req, res) {
   return sendJson(res, 200, { ok: true });
 }
 
+function resolveOrigin(req) {
+  const configured = process.env.PUBLIC_URL?.trim().replace(/\/+$/, '');
+  if (configured) return configured;
+
+  const rawProto = String(req.headers['x-forwarded-proto'] || 'http')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  const proto = rawProto === 'https' ? 'https' : 'http';
+  const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+    .split(',')[0]
+    .trim();
+  if (!HOST_HEADER_RE.test(rawHost)) return '';
+  return `${proto}://${rawHost}`;
+}
+
 async function serveStatic(req, res, urlPath) {
   let cleanPath;
   try {
@@ -154,12 +172,34 @@ async function serveStatic(req, res, urlPath) {
     const ext = path.extname(filePath).toLowerCase();
     const contentType = MIME_TYPES[ext] || 'application/octet-stream';
 
+    if (filePath === INDEX_HTML_PATH) {
+      const template = await fsp.readFile(filePath, 'utf8');
+      const body = template.replaceAll('__ORIGIN__', resolveOrigin(req));
+      res.writeHead(200, {
+        'Content-Type': contentType,
+        'Content-Length': Buffer.byteLength(body),
+        'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': 'no-cache',
+      });
+      if (req.method === 'HEAD') {
+        res.end();
+      } else {
+        res.end(body);
+      }
+      return;
+    }
+
     res.writeHead(200, {
       'Content-Type': contentType,
+      'Content-Length': stat.size,
       'X-Content-Type-Options': 'nosniff',
-      'Cache-Control': ext === '.html' || ext === '.js' ? 'no-cache' : 'public, max-age=86400',
+      'Cache-Control': ext === '.js' ? 'no-cache' : 'public, max-age=86400',
     });
 
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
     fs.createReadStream(filePath).pipe(res);
   } catch {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
