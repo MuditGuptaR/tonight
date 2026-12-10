@@ -830,6 +830,10 @@ body {
   gap: 12px;
 }
 
+.pass-row[hidden] {
+  display: none;
+}
+
 .pass-key {
   font-size: 0.84rem;
   font-weight: 700;
