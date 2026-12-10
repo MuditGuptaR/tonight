@@ -140,7 +140,9 @@ function resolveOrigin(req) {
     .split(',')[0]
     .trim()
     .toLowerCase();
-  const proto = rawProto === 'https' ? 'https' : 'http';
+  const cfVisitor = String(req.headers['cf-visitor'] || '').toLowerCase();
+  const isHttps = rawProto === 'https' || cfVisitor.includes('"https"');
+  const proto = isHttps ? 'https' : 'http';
   const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
     .split(',')[0]
     .trim();
