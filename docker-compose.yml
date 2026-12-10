@@ -1,0 +1,11 @@
+services:
+  date-page:
+    build: .
+    container_name: date-page
+    restart: unless-stopped
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:${PORT:-3081}:3000"
+    environment:
+      - PORT=3000
+    volumes:
+      - ./data:/app/data
