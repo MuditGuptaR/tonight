@@ -1,5 +1,5 @@
 /**
- * Edit this file to personalize your ask-her-out page!
+ * Edit this file to personalize Mudit's ask-her-out page (/mudit).
  * Drop optional photos into public/assets/ and reference them below.
  */
 window.DATE_CONFIG = {

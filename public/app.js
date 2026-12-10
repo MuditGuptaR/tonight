@@ -1,5 +1,6 @@
 (function () {
   const cfg = window.DATE_CONFIG;
+  const profileSlug = document.body?.dataset?.profile || '';
   const audio = window.SoftAudio;
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const isCoarsePointer = window.matchMedia('(pointer: coarse)').matches;
@@ -26,7 +27,7 @@
     fetch('/api/event', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ type, data }),
+      body: JSON.stringify({ profile: profileSlug, type, data }),
       keepalive: true,
     }).catch(() => {});
   }

@@ -6,10 +6,13 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
+const PROFILES_DIR = path.join(PUBLIC_DIR, 'profiles');
 const INDEX_HTML_PATH = path.join(PUBLIC_DIR, 'index.html');
+const NOT_FOUND_HTML_PATH = path.join(PUBLIC_DIR, '404.html');
 const DATA_DIR = path.resolve(__dirname, 'data');
 const EVENTS_LOG = path.join(DATA_DIR, 'events.jsonl');
 const HOST_HEADER_RE = /^(?:\[[0-9a-fA-F:]+\]|[a-zA-Z0-9.-]+)(?::\d{1,5})?$/;
+const PROFILE_SLUG_RE = /^[a-z0-9-]+$/;
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
@@ -115,8 +118,12 @@ async function handleEvent(req, res) {
     return sendJson(res, 400, { ok: false, error: 'Unsupported event type' });
   }
 
+  const rawProfile = typeof body?.profile === 'string' ? body.profile.trim().toLowerCase() : '';
+  const profile = PROFILE_SLUG_RE.test(rawProfile) ? rawProfile : '';
+
   const event = {
     ts: new Date().toISOString(),
+    ...(profile ? { profile } : {}),
     type,
     data: typeof body.data === 'object' && body.data !== null ? body.data : {},
     ua: String(req.headers['user-agent'] || '').slice(0, 180),
@@ -150,6 +157,55 @@ function resolveOrigin(req) {
   return `${proto}://${rawHost}`;
 }
 
+async function serveNotFound(req, res) {
+  try {
+    const html = await fsp.readFile(NOT_FOUND_HTML_PATH, 'utf8');
+    res.writeHead(404, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Length': Buffer.byteLength(html),
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'no-store',
+    });
+    if (req.method === 'HEAD') res.end();
+    else res.end(html);
+  } catch {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Not found');
+  }
+}
+
+async function serveProfilePage(req, res, slug) {
+  const profilePath = path.join(PROFILES_DIR, `${slug}.js`);
+  try {
+    const stat = await fsp.stat(profilePath);
+    if (!stat.isFile()) return void serveNotFound(req, res);
+  } catch {
+    return void serveNotFound(req, res);
+  }
+
+  try {
+    const origin = resolveOrigin(req);
+    const ogUrl = origin ? `${origin}/${slug}` : `/${slug}`;
+    const template = await fsp.readFile(INDEX_HTML_PATH, 'utf8');
+    const body = template
+      .replaceAll('__ORIGIN__', origin)
+      .replaceAll('__OG_URL__', ogUrl)
+      .replaceAll('__PROFILE__', slug)
+      .replaceAll('__CONFIG_SRC__', `/profiles/${slug}.js`);
+
+    res.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Length': Buffer.byteLength(body),
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'no-cache',
+    });
+    if (req.method === 'HEAD') res.end();
+    else res.end(body);
+  } catch {
+    return void serveNotFound(req, res);
+  }
+}
+
 async function serveStatic(req, res, urlPath) {
   let cleanPath;
   try {
@@ -159,7 +215,20 @@ async function serveStatic(req, res, urlPath) {
     res.end('Bad request');
     return;
   }
-  if (cleanPath === '/') cleanPath = '/index.html';
+
+  // Keep root and raw /index.html private so neither profile leaks at /
+  if (cleanPath === '/' || cleanPath === '/index.html') {
+    return void serveNotFound(req, res);
+  }
+
+  // Route /<slug> and /<slug>/ to matching profile config under public/profiles/<slug>.js
+  if (!path.posix.extname(cleanPath)) {
+    const slug = cleanPath.replace(/^\/+|\/+$/g, '').toLowerCase();
+    if (PROFILE_SLUG_RE.test(slug)) {
+      return void serveProfilePage(req, res, slug);
+    }
+    return void serveNotFound(req, res);
+  }
 
   const resolved = path.resolve(PUBLIC_DIR, `.${cleanPath}`);
   if (!resolved.startsWith(PUBLIC_DIR + path.sep) && resolved !== PUBLIC_DIR) {
@@ -170,26 +239,10 @@ async function serveStatic(req, res, urlPath) {
 
   try {
     const stat = await fsp.stat(resolved);
-    const filePath = stat.isDirectory() ? path.join(resolved, 'index.html') : resolved;
-    const ext = path.extname(filePath).toLowerCase();
-    const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+    if (!stat.isFile()) return void serveNotFound(req, res);
 
-    if (filePath === INDEX_HTML_PATH) {
-      const template = await fsp.readFile(filePath, 'utf8');
-      const body = template.replaceAll('__ORIGIN__', resolveOrigin(req));
-      res.writeHead(200, {
-        'Content-Type': contentType,
-        'Content-Length': Buffer.byteLength(body),
-        'X-Content-Type-Options': 'nosniff',
-        'Cache-Control': 'no-cache',
-      });
-      if (req.method === 'HEAD') {
-        res.end();
-      } else {
-        res.end(body);
-      }
-      return;
-    }
+    const ext = path.extname(resolved).toLowerCase();
+    const contentType = MIME_TYPES[ext] || 'application/octet-stream';
 
     res.writeHead(200, {
       'Content-Type': contentType,
@@ -202,10 +255,9 @@ async function serveStatic(req, res, urlPath) {
       res.end();
       return;
     }
-    fs.createReadStream(filePath).pipe(res);
+    fs.createReadStream(resolved).pipe(res);
   } catch {
-    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-    res.end('Not found');
+    return void serveNotFound(req, res);
   }
 }
 

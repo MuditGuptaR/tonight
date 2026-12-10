@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Invite link needed</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar" aria-hidden="true"></header>
+    <main class="stage">
+      <div id="mascot-slot" class="mascot-slot" aria-hidden="true"></div>
+      <section class="slide is-active">
+        <h1 class="display-title">This invite needs its personal link</h1>
+        <p class="lead-copy">
+          Ask the person who sent this to share the full URL with your name at the end.
+        </p>
+      </section>
+    </main>
+    <footer class="signature" aria-hidden="true"></footer>
+  </div>
+
+  <script src="/mascot.js"></script>
+  <script>
+    (function () {
+      var slot = document.getElementById('mascot-slot');
+      if (window.BearMascot && slot) {
+        var svg = window.BearMascot.mount(slot);
+        window.BearMascot.setMood(svg, 'wave');
+      }
+    })();
+  </script>
+</body>
+</html>
